@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Cat Legend: Ultimate Kingdom</title>
+<style>
+body { margin:0; overflow:hidden; background:#111; font-family:Arial; }
+canvas { display:block; margin:auto; background:#222; }
+#ui {
+    position:fixed; top:10px; left:10px;
+    color:white; font-size:13px;
+    background:rgba(0,0,0,0.5);
+    padding:10px;
+    border-radius:10px;
+    width:260px;
+}
+#dialog {
+    position:fixed;
+    bottom:20px;
+    left:50%;
+    transform:translateX(-50%);
+    background:black;
+    color:white;
+    padding:12px;
+    border-radius:10px;
+    display:none;
+    max-width:500px;
+    text-align:center;
+}
+</style>
+</head>
+<body>
+
+<div id="ui"></div>
+<div id="dialog"></div>
+<canvas id="game" width="900" height="550"></canvas>
+
+<script>
+const c=document.getElementById("game");
+const ctx=c.getContext("2d");
+const ui=document.getElementById("ui");
+const dialog=document.getElementById("dialog");
+
+let keys={};
+document.addEventListener("keydown",e=>keys[e.key.toLowerCase()]=true);
+document.addEventListener("keyup",e=>keys[e.key.toLowerCase()]=false);
+
+const WORLD={w:2200,h:1400};
+
+function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y);}
+
+// ---------------- CUTSCENE ----------------
+let cutscene=false;
+function say(text){
+    dialog.style.display="block";
+    dialog.innerText=text;
+    cutscene=true;
+    setTimeout(()=>{dialog.style.display="none"; cutscene=false;},2500);
+}
+
+// ---------------- PLAYER ----------------
+class Player{
+    constructor(){
+        this.x=200; this.y=200;
+        this.hp=100;
+        this.stamina=100;
+        this.falling=false;
+        this.vy=0;
+        this.onGround=false;
+        this.inventory={orb:0,stick:0};
+        this.weaponDurability=100;
+        this.gliding=false;
+        this.cool=0;
+    }
+
+    update(){
+        if(cutscene) return;
+
+        let sp=3;
+        let onWall = (this.x<400||this.x>1200); // fake climb zones
+
+        // movement
+        if(keys["a"]) this.x-=sp;
+        if(keys["d"]) this.x+=sp;
+
+        if(keys["w"] && this.onGround){
+            this.vy=-10;
+            this.onGround=false;
+        }
+
+        // gravity
+        this.vy+=0.5;
+        this.y+=this.vy;
+
+        if(this.y>500){
+            this.y=500;
+            this.vy=0;
+            this.onGround=true;
+            this.gliding=false;
+        }
+
+        // GLIDE
+        if(keys[" "] && !this.onGround && this.stamina>0){
+            this.gliding=true;
+            this.vy=1;
+            this.stamina-=0.5;
+        } else {
+            this.gliding=false;
+        }
+
+        if(this.onGround) this.stamina=Math.min(100,this.stamina+0.3);
+
+        // stamina climb
+        if(onWall && keys["w"] && this.stamina>0){
+            this.y-=2;
+            this.stamina-=0.3;
+        }
+
+        // attack
+        if(this.cool>0) this.cool--;
+        if(keys["j"] && this.cool===0 && this.weaponDurability>0){
+            enemies.forEach(e=>{
+                if(dist(this,e)<60) e.hp-=15;
+            });
+            boss.hp -= dist(this,boss)<70?20:0;
+            this.weaponDurability--;
+            this.cool=15;
+        }
+
+        if(this.weaponDurability<=0){
+            say("⚔️ Your weapon broke!");
+            this.weaponDurability=100;
+        }
+    }
+
+    draw(){
+        ctx.fillStyle="orange";
+        ctx.beginPath();
+        ctx.arc(this.x,this.y,14,0,Math.PI*2);
+        ctx.fill();
+    }
+}
+
+// ---------------- ZELDA CAT ----------------
+class ZeldaCat{
+    constructor(){this.x=260;this.y=260;}
+    update(){
+        this.x+=(player.x-this.x)/25;
+        this.y+=(player.y-this.y)/25;
+
+        if(dist(this,player)<70){
+            player.hp=Math.min(100,player.hp+0.05);
+        }
+    }
+    draw(){
+        ctx.fillStyle="pink";
+        ctx.beginPath();
+        ctx.arc(this.x,this.y,12,0,Math.PI*2);
+        ctx.fill();
+    }
+}
+
+// ---------------- ENEMY ----------------
+class Enemy{
+    constructor(x,y){this.x=x;this.y=y;this.hp=50;}
+    update(){
+        this.x+=(player.x-this.x)/80;
+        this.y+=(player.y-this.y)/80;
+        if(dist(this,player)<20) player.hp-=0.3;
+    }
+    draw(){
+        ctx.fillStyle="purple";
+        ctx.fillRect(this.x-10,this.y-10,20,20);
+    }
+}
+
+// ---------------- BOSS ----------------
+class Boss{
+    constructor(){
+        this.x=1600; this.y=400;
+        this.hp=300;
+        this.phase=1;
+    }
+    update(){
+        this.x+=(player.x-this.x)/100;
+        this.y+=(player.y-this.y)/100;
+
+        if(this.hp<150) this.phase=2;
+
+        if(dist(this,player)<80){
+            player.hp-=this.phase===1?0.3:0.6;
+        }
+    }
+    draw(){
+        ctx.fillStyle="red";
+        ctx.fillRect(this.x-25,this.y-25,50,50);
+    }
+}
+
+// ---------------- OBJECTS ----------------
+class Obj{
+    constructor(x,y,t){this.x=x;this.y=y;this.t=t;}
+    draw(){
+        ctx.fillStyle=this.t==="orb"?"cyan":"brown";
+        ctx.fillRect(this.x,this.y,10,10);
+    }
+}
+
+// ---------------- SHRINE ----------------
+class Shrine{
+    constructor(x,y){this.x=x;this.y=y;}
+    draw(){
+        ctx.fillStyle="lime";
+        ctx.fillRect(this.x-10,this.y-10,20,20);
+    }
+}
+
+// ---------------- SETUP ----------------
+let player=new Player();
+let zelda=new ZeldaCat();
+
+let enemies=[
+    new Enemy(500,400),
+    new Enemy(800,300)
+];
+
+let boss=new Boss();
+
+let objects=[
+    new Obj(300,300,"orb"),
+    new Obj(350,350,"stick")
+];
+
+let shrine=new Shrine(600,500);
+
+// ---------------- DRAW WORLD ----------------
+function drawWorld(){
+    ctx.fillStyle="#1a1a1a";
+    ctx.fillRect(0,0,c.width,c.height);
+
+    let camX=player.x-450;
+    let camY=player.y-275;
+
+    ctx.save();
+    ctx.translate(-camX,-camY);
+
+    // zones
+    ctx.fillStyle="#123"; ctx.fillRect(0,0,800,600);
+    ctx.fillStyle="#321"; ctx.fillRect(800,0,800,600);
+    ctx.fillStyle="#222"; ctx.fillRect(0,600,1600,800);
+
+    objects.forEach(o=>o.draw());
+    shrine.draw();
+
+    player.draw();
+    zelda.draw();
+
+    enemies.forEach(e=>e.draw());
+    boss.draw();
+
+    ctx.restore();
+}
+
+// ---------------- UPDATE ----------------
+function update(){
+    player.update();
+    zelda.update();
+
+    enemies.forEach(e=>e.update());
+    boss.update();
+
+    objects.forEach(o=>{
+        if(dist(player,o)<20){
+            player.inventory[o.t]++;
+        }
+    });
+
+    if(dist(player,shrine)<40){
+        player.hp=Math.min(100,player.hp+0.5);
+    }
+
+    let quest="";
+    if(boss.hp<=0){
+        quest="🐶 Dog Ganon defeated!";
+        say("You saved Cat Zelda!");
+    }
+
+    ui.innerHTML=
+`❤️ HP: ${player.hp.toFixed(0)}
+⚡ Stamina: ${player.stamina.toFixed(0)}
+⚔️ Weapon: ${player.weaponDurability}
+🎒 Orb:${player.inventory.orb} Stick:${player.inventory.stick}
+🐶 Boss HP: ${boss.hp}
+${quest}`;
+}
+
+// ---------------- LOOP ----------------
+function loop(){
+    update();
+    drawWorld();
+    requestAnimationFrame(loop);
+}
+loop();
+</script>
+</body>
+</html>
